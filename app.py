@@ -585,6 +585,9 @@ async def set_temperature(request: Request):
 # ---------------------------------------------------------
 # GET CURRENT AC STATUS
 # ---------------------------------------------------------
+# ---------------------------------------------------------
+# GET CURRENT AC STATUS
+# ---------------------------------------------------------
 
 @app.get("/api/devices/status")
 async def api_devices_status():
@@ -599,41 +602,341 @@ async def api_devices_status():
 
         for device in raw_devices:
 
+            device_id = device.get("deviceId")
             info = device.get("deviceInfo", {})
 
+            alias = info.get(
+                "alias",
+                "Unnamed Device"
+            )
+
+            device_type = info.get(
+                "deviceType",
+                ""
+            )
+
             # Only AC devices
-            if info.get("deviceType") != "DEVICE_AIR_CONDITIONER":
+            if device_type != "DEVICE_AIR_CONDITIONER":
                 continue
 
             try:
 
-                ac = await create_ac_device(api, device)
-                # Refresh current status from LG ThinQ
-                status = await ac.update_status()
-                print(
-                    f"STATUS - {info.get('alias')}: "
-                    f"{status}"
+                # -----------------------------------------
+                # GET REAL STATUS FROM LG THINQ
+                # -----------------------------------------
+
+                status = await api.async_get_device_status(
+                    device_id=device_id
                 )
 
+                # -----------------------------------------
+                # EXTRACT ACTUAL VALUES
+                # -----------------------------------------
+
+                operation = status.get(
+                    "operation",
+                    {}
+                )
+
+                air_con_operation = operation.get(
+                    "airConOperationMode"
+                )
+
+                job_mode = status.get(
+                    "airConJobMode",
+                    {}
+                ).get(
+                    "currentJobMode"
+                )
+
+                temperature = status.get(
+                    "temperature",
+                    {}
+                )
+
+                current_temperature = temperature.get(
+                    "currentTemperature"
+                )
+
+                target_temperature = temperature.get(
+                    "targetTemperature"
+                )
+
+                unit = temperature.get(
+                    "unit",
+                    "C"
+                )
+
+                air_flow = status.get(
+                    "airFlow",
+                    {}
+                )
+
+                wind_strength = air_flow.get(
+                    "windStrength"
+                )
+
+                run_state = status.get(
+                    "runState",
+                    {}
+                ).get(
+                    "currentState"
+                )
+
+                # -----------------------------------------
+                # DETERMINE POWER
+                # -----------------------------------------
+
+                power = (
+                    "ON"
+                    if air_con_operation == "POWER_ON"
+                    else "OFF"
+                    if air_con_operation == "POWER_OFF"
+                    else "UNKNOWN"
+                )
+
+                print("\n================================")
+                print("AC:", alias)
+                print("Power:", power)
+                print("Operation:", air_con_operation)
+                print("Mode:", job_mode)
+                print("Fan:", wind_strength)
+                print(
+                    "Current Temperature:",
+                    current_temperature,
+                    unit
+                )
+                print(
+                    "Target Temperature:",
+                    target_temperature,
+                    unit
+                )
+                print("Run State:", run_state)
+                print("================================\n")
+
+                # -----------------------------------------
+                # SEND CLEAN RESPONSE TO FRONTEND
+                # -----------------------------------------
+
                 results.append({
-                    "device_id": device.get("deviceId"),
-                    "alias": info.get("alias", ""),
+
+                    "device_id": device_id,
+
+                    "alias": alias,
+
+                    "model": info.get(
+                        "modelName",
+                        ""
+                    ),
+
                     "success": True,
-                    "status": status
+
+                    "power": power,
+
+                    "operation": air_con_operation,
+
+                    "mode": job_mode,
+
+                    "fan_speed": wind_strength,
+
+                    "current_temperature":
+                        current_temperature,
+
+                    "target_temperature":
+                        target_temperature,
+
+                    "temperature_unit": unit,
+
+                    "run_state": run_state,
+
+                    "raw_status": status
                 })
 
             except Exception as e:
+
                 traceback.print_exc()
+
                 results.append({
-                    "device_id": device.get("deviceId"),
-                    "alias": info.get("alias", ""),
+
+                    "device_id": device_id,
+
+                    "alias": alias,
+
+                    "success": False,
+
+                    "error": str(e)
+
+                })
+
+        return {
+
+            "success": True,
+
+            "devices": results
+
+        }
+
+    except Exception as e:
+
+        traceback.print_exc()
+
+        return JSONResponse(
+
+            status_code=500,
+
+            content={
+
+                "success": False,
+
+                "error": str(e)
+
+            }
+
+        )
+
+    finally:
+
+        await session.close()
+
+    api, session = await create_thinq_api()
+
+    results = []
+
+    try:
+
+        raw_devices = await api.async_get_device_list()
+
+        print("\n\n========== RAW LG RESPONSE ==========\n")
+
+        for device in raw_devices:
+
+            print("RAW DEVICE:")
+            print(device)
+
+            # ---------------------------------------------
+            # Extract device information
+            # ---------------------------------------------
+
+            device_id = device.get("deviceId")
+
+            info = device.get("deviceInfo", {})
+
+            alias = info.get(
+                "alias",
+                "Unnamed Device"
+            )
+
+            device_type = info.get(
+                "deviceType",
+                ""
+            )
+
+            print("\nAC:", alias)
+            print("DEVICE ID:", device_id)
+
+            # ---------------------------------------------
+            # Only process AC
+            # ---------------------------------------------
+
+            if device_type != "DEVICE_AIR_CONDITIONER":
+
+                print("Skipping non-AC device")
+
+                continue
+
+            # ---------------------------------------------
+            # Validate device ID
+            # ---------------------------------------------
+
+            if not device_id:
+
+                print("Missing device ID")
+
+                continue
+
+            try:
+
+                # -----------------------------------------
+                # GET REAL CURRENT STATUS
+                # -----------------------------------------
+
+                status = await api.async_get_device_status(
+                    device_id=device_id
+                )
+
+                print("\nSTATUS:")
+                print(status)
+
+                results.append({
+                    "device_id": device_id,
+                    "alias": alias,
+                    "model": info.get(
+                        "modelName",
+                        ""
+                    ),
+                    "success": True,
+                    "status": status["operation"]["airConOperationMode"]
+                })
+
+            except Exception as e:
+
+                traceback.print_exc()
+
+                results.append({
+                    "device_id": device_id,
+                    "alias": alias,
+                    "model": info.get(
+                        "modelName",
+                        ""
+                    ),
                     "success": False,
                     "error": str(e)
                 })
 
+            print(
+                "\n================================\n"
+            )
+
+        print(
+            "\n========== END RESPONSE ==========\n"
+        )
+
         return {
             "success": True,
             "devices": results
+        }
+
+    except Exception as e:
+        traceback.print_exc()
+        return JSONResponse(
+            status_code=500,
+            content={
+                "success": False,
+                "error": str(e)
+            }
+        )
+    finally:
+        await session.close()
+    api, session = await create_thinq_api()
+    try:
+        raw_devices = await api.async_get_device_list()
+        print("\n\n========== RAW LG RESPONSE ==========\n")
+
+        for device in raw_devices:
+            print(device)
+            print("AC OBJECT:")
+            status = await api.async_get_device_status(device_id=device)
+
+            print("\n================================")
+            print(f"AC: {info.get('alias')}")
+            print("DEVICE ID:", device_id)
+            print("STATUS:", status)
+            print("================================\n")
+        print("\n========== END RESPONSE ==========\n")
+
+        return {
+            "success": True,
+            "devices": raw_devices
         }
 
     except Exception as e:
@@ -649,5 +952,4 @@ async def api_devices_status():
         )
 
     finally:
-
         await session.close()

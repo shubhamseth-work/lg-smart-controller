@@ -951,84 +951,45 @@
         // UPDATE DEVICE STATUS UI
         // ---------------------------------------------------------
 
-        function updateDeviceStatusUI(device, statusElement, currentStatusElement) {
+        function updateDeviceStatusUI(device) {
 
-        const status =
-            device.status || {};
-
-        console.log(
-            "Device:",
-            device.alias,
-            "Status:",
-            status
-        );
-
-        /*
-            * ThinQ status structures can differ by AC model.
-            * We check common property names.
-            */
-
-        const power =
-            findStatusValue(
-                status,
-                [
-                    "airConOperation",
-                    "operation",
-                    "operationMode",
-                    "power",
-                    "airState.operation"
-                ]
+        const statusElement =
+            document.getElementById(
+                "status-" + device.device_id
             );
 
-        const mode =
-            findStatusValue(
-                status,
-                [
-                    "currentJobMode",
-                    "jobMode",
-                    "mode"
-                ]
+        const currentStatusElement =
+            document.getElementById(
+                "current-status-" +
+                device.device_id
             );
 
-        const fan =
-            findStatusValue(
-                status,
-                [
-                    "windStrength",
-                    "fanSpeed",
-                    "wind_speed"
-                ]
-            );
+        if (!device.success) {
 
-        const temperature =
-            findStatusValue(
-                status,
-                [
-                    "targetTemperature",
-                    "temperature",
-                    "targetTemp"
-                ]
-            );
+            if (statusElement) {
 
+                statusElement.innerText =
+                    "● Status unavailable";
 
-        // ------------------------------------------------------
+                statusElement.style.color =
+                    "#dc2626";
+            }
+
+            if (currentStatusElement) {
+
+                currentStatusElement.innerText =
+                    device.error ||
+                    "Unable to read AC status";
+            }
+
+            return;
+        }
+
+        // -----------------------------------------
         // POWER
-        // ------------------------------------------------------
+        // -----------------------------------------
 
-        const powerText =
-            String(power || "").toUpperCase();
-
-        const isOn =
-            powerText.includes("ON") ||
-            powerText.includes("ACTIVE") ||
-            powerText === "POWER_ON";
-
-        const isOff =
-            powerText.includes("OFF") ||
-            powerText === "POWER_OFF";
-
-
-        if (isOn) {
+        if (device.power === "ON") {
 
             statusElement.innerText =
                 "● AC ON";
@@ -1036,7 +997,7 @@
             statusElement.style.color =
                 "#16a34a";
 
-        } else if (isOff) {
+        } else if (device.power === "OFF") {
 
             statusElement.innerText =
                 "● AC OFF";
@@ -1047,99 +1008,75 @@
         } else {
 
             statusElement.innerText =
-                "● Connected";
+                "● Unknown";
 
             statusElement.style.color =
                 "#64748b";
         }
 
 
-        // ------------------------------------------------------
-        // DETAILS
-        // ------------------------------------------------------
+        // -----------------------------------------
+        // CURRENT STATUS
+        // -----------------------------------------
 
         let details = "";
 
-        if (isOn) {
-            details += "Power: ON";
-        } else if (isOff) {
-            details += "Power: OFF";
-        } else {
-            details += "Power: Unknown";
+        details +=
+            `Power: ${device.power}`;
+
+
+        if (device.mode) {
+
+            details +=
+                ` | Mode: ${device.mode}`;
         }
 
-        if (mode) {
-            details += ` | Mode: ${mode}`;
+
+        if (device.fan_speed) {
+
+            details +=
+                ` | Fan: ${device.fan_speed}`;
         }
 
-        if (fan) {
-            details += ` | Fan: ${fan}`;
-        }
 
         if (
-            temperature !== undefined &&
-            temperature !== null
+            device.current_temperature !==
+            null &&
+            device.current_temperature !==
+            undefined
         ) {
-            details += ` | Temperature: ${temperature}°C`;
+
+            details +=
+                ` | Current: ${
+                    device.current_temperature
+                }°${device.temperature_unit}`;
         }
+
+
+        if (
+            device.target_temperature !==
+            null &&
+            device.target_temperature !==
+            undefined
+        ) {
+
+            details +=
+                ` | Target: ${
+                    device.target_temperature
+                }°${device.temperature_unit}`;
+        }
+
+
+        if (device.run_state) {
+
+            details +=
+                ` | State: ${device.run_state}`;
+        }
+
 
         currentStatusElement.innerText =
             details;
         }
-
-
-        // ---------------------------------------------------------
-        // FIND VALUE IN STATUS
-        // ---------------------------------------------------------
-
-        function findStatusValue(
-        object,
-        keys
-        ) {
-
-        for (const key of keys) {
-
-            if (key.includes(".")) {
-
-                const parts =
-                    key.split(".");
-
-                let value = object;
-
-                for (const part of parts) {
-
-                    if (
-                    value === null ||
-                    value === undefined
-                    ) {
-                    break;
-                    }
-
-                    value = value[part];
-                }
-
-                if (
-                    value !== undefined &&
-                    value !== null
-                ) {
-                    return value;
-                }
-
-            } else {
-
-                if (
-                    object &&
-                    object[key] !== undefined &&
-                    object[key] !== null
-                ) {
-                    return object[key];
-                }
-            }
-        }
-
-        return null;
-        }
-
         window.addEventListener("DOMContentLoaded", () => {
                 refreshDeviceStatus();
             }
