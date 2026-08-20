@@ -1,7 +1,23 @@
 # LG Smart AC Controller
 
 A simple web-based LG ThinQ Smart AC Controller built with **Python, FastAPI, and LG ThinQ API**.
+## Prerequisites
 
+Before running the application, make sure you have the following:
+
+### Required
+
+- **Python 3.10+**
+- **LG ThinQ account**
+- **LG ThinQ compatible Air Conditioner**
+- LG AC already registered and connected to Wi-Fi in the **LG ThinQ mobile app**
+- **LG ThinQ Personal Access Token (PAT)**
+- Active internet connection
+
+### Check Python
+
+```bash
+python3 --version
 The application allows you to:
 
 - View LG ThinQ Air Conditioners
