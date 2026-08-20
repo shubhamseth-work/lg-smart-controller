@@ -311,3 +311,343 @@ async def power_devices(request: Request):
     finally:
 
         await session.close()
+
+# ---------------------------------------------------------
+# CONTROL AC MODE / FAN SPEED
+# ---------------------------------------------------------
+
+@app.post("/api/devices/control")
+async def control_device(request: Request):
+
+    data = await request.json()
+
+    device_id = data.get("device_id")
+    control = data.get("control")
+    value = data.get("value")
+
+    if not device_id:
+        return JSONResponse(
+            status_code=400,
+            content={
+                "success": False,
+                "error": "Device ID is required"
+            }
+        )
+
+    if control not in ["mode", "fan_speed"]:
+        return JSONResponse(
+            status_code=400,
+            content={
+                "success": False,
+                "error": "Invalid control"
+            }
+        )
+
+    api, session = await create_thinq_api()
+
+    try:
+
+        raw_devices = await api.async_get_device_list()
+
+        device_map = {
+            device["deviceId"]: device
+            for device in raw_devices
+        }
+
+        device = device_map.get(device_id)
+
+        if not device:
+            return JSONResponse(
+                status_code=404,
+                content={
+                    "success": False,
+                    "error": "Device not found"
+                }
+            )
+
+        info = device.get("deviceInfo", {})
+
+        if info.get("deviceType") != "DEVICE_AIR_CONDITIONER":
+            return JSONResponse(
+                status_code=400,
+                content={
+                    "success": False,
+                    "error": "Device is not an air conditioner"
+                }
+            )
+
+        ac = await create_ac_device(api, device)
+
+        # -------------------------------------------------
+        # MODE
+        # -------------------------------------------------
+
+        if control == "mode":
+
+            allowed_modes = [
+                "COOL",
+                "DRY",
+                "FAN",
+                "AUTO"
+            ]
+
+            if value not in allowed_modes:
+                return JSONResponse(
+                    status_code=400,
+                    content={
+                        "success": False,
+                        "error": f"Invalid mode. Allowed: {allowed_modes}"
+                    }
+                )
+
+            print(
+                f"Setting MODE={value} "
+                f"for {info.get('alias')}"
+            )
+
+            response = await ac.set_current_job_mode(value)
+
+        # -------------------------------------------------
+        # FAN SPEED
+        # -------------------------------------------------
+
+        elif control == "fan_speed":
+
+            allowed_speeds = [
+                "AUTO",
+                "LOW",
+                "MEDIUM",
+                "HIGH"
+            ]
+
+            if value not in allowed_speeds:
+                return JSONResponse(
+                    status_code=400,
+                    content={
+                        "success": False,
+                        "error": f"Invalid fan speed. Allowed: {allowed_speeds}"
+                    }
+                )
+
+            print(
+                f"Setting FAN={value} "
+                f"for {info.get('alias')}"
+            )
+
+            response = await ac.set_wind_strength(value)
+
+        return {
+            "success": True,
+            "device_id": device_id,
+            "alias": info.get("alias", ""),
+            "control": control,
+            "value": value,
+            "response": response
+        }
+
+    except Exception as e:
+
+        traceback.print_exc()
+
+        return JSONResponse(
+            status_code=500,
+            content={
+                "success": False,
+                "error": str(e)
+            }
+        )
+
+    finally:
+
+        await session.close()
+
+
+# ---------------------------------------------------------
+# SET AC TEMPERATURE
+# ---------------------------------------------------------
+
+@app.post("/api/devices/temperature")
+async def set_temperature(request: Request):
+
+    data = await request.json()
+
+    device_id = data.get("device_id")
+    temperature = data.get("temperature")
+
+    if not device_id:
+        return JSONResponse(
+            status_code=400,
+            content={
+                "success": False,
+                "error": "Device ID is required"
+            }
+        )
+
+    if temperature is None:
+        return JSONResponse(
+            status_code=400,
+            content={
+                "success": False,
+                "error": "Temperature is required"
+            }
+        )
+
+    try:
+        temperature = float(temperature)
+    except (TypeError, ValueError):
+        return JSONResponse(
+            status_code=400,
+            content={
+                "success": False,
+                "error": "Invalid temperature"
+            }
+        )
+
+    # Common AC temperature range
+    if temperature < 16 or temperature > 30:
+        return JSONResponse(
+            status_code=400,
+            content={
+                "success": False,
+                "error": "Temperature must be between 16°C and 30°C"
+            }
+        )
+
+    api, session = await create_thinq_api()
+
+    try:
+
+        raw_devices = await api.async_get_device_list()
+
+        device_map = {
+            device["deviceId"]: device
+            for device in raw_devices
+        }
+
+        device = device_map.get(device_id)
+
+        if not device:
+            return JSONResponse(
+                status_code=404,
+                content={
+                    "success": False,
+                    "error": "Device not found"
+                }
+            )
+
+        info = device.get("deviceInfo", {})
+
+        if info.get("deviceType") != "DEVICE_AIR_CONDITIONER":
+            return JSONResponse(
+                status_code=400,
+                content={
+                    "success": False,
+                    "error": "Device is not an air conditioner"
+                }
+            )
+
+        ac = await create_ac_device(api, device)
+
+        print(
+            f"Setting temperature={temperature}°C "
+            f"for {info.get('alias')}"
+        )
+
+        # Use COOL temperature control
+        response = await ac.set_cool_target_temperature_c(
+            temperature
+        )
+
+        return {
+            "success": True,
+            "device_id": device_id,
+            "alias": info.get("alias", ""),
+            "temperature": temperature,
+            "response": response
+        }
+
+    except Exception as e:
+
+        traceback.print_exc()
+
+        return JSONResponse(
+            status_code=500,
+            content={
+                "success": False,
+                "error": str(e)
+            }
+        )
+
+    finally:
+
+        await session.close()
+
+# ---------------------------------------------------------
+# GET CURRENT AC STATUS
+# ---------------------------------------------------------
+
+@app.get("/api/devices/status")
+async def api_devices_status():
+
+    api, session = await create_thinq_api()
+
+    results = []
+
+    try:
+
+        raw_devices = await api.async_get_device_list()
+
+        for device in raw_devices:
+
+            info = device.get("deviceInfo", {})
+
+            # Only AC devices
+            if info.get("deviceType") != "DEVICE_AIR_CONDITIONER":
+                continue
+
+            try:
+
+                ac = await create_ac_device(api, device)
+                # Refresh current status from LG ThinQ
+                status = await ac.update_status()
+                print(
+                    f"STATUS - {info.get('alias')}: "
+                    f"{status}"
+                )
+
+                results.append({
+                    "device_id": device.get("deviceId"),
+                    "alias": info.get("alias", ""),
+                    "success": True,
+                    "status": status
+                })
+
+            except Exception as e:
+                traceback.print_exc()
+                results.append({
+                    "device_id": device.get("deviceId"),
+                    "alias": info.get("alias", ""),
+                    "success": False,
+                    "error": str(e)
+                })
+
+        return {
+            "success": True,
+            "devices": results
+        }
+
+    except Exception as e:
+
+        traceback.print_exc()
+
+        return JSONResponse(
+            status_code=500,
+            content={
+                "success": False,
+                "error": str(e)
+            }
+        )
+
+    finally:
+
+        await session.close()
