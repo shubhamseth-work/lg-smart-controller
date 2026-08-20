@@ -18,6 +18,7 @@ Before running the application, make sure you have the following:
 
 ```bash
 python3 --version
+```
 The application allows you to:
 
 - View LG ThinQ Air Conditioners
